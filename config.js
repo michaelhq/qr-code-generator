@@ -5,26 +5,47 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 const fmt = (x) => (Math.round(x * 100) / 100).toString();
 const MIN_FLOOR = 0.6;   // model.scad: min_floor
 const COLORLESS = "#808080";
+const GROUP = "Colours and printing";
 
-// Module size in mm and plate side (same formulas as model.scad)
-const pitchOf = (v, size) => v.size / (size + 2 * v.quiet_zone);
-const plateSide = (v) => v.size + 2 * v.margin;
+// Parts that exist with the current settings (same rules as model.scad)
+const active = {
+  plate: () => true,
+  code: () => true,
+  icon: (v) => !!v.icon,
+  frame: (v) => !!v.frame && !v.stand && v.print_mode !== "single",   // one extruder: the frame is part of plate and code
+  stand: (v) => !!v.stand,
+};
+const PARTS = [
+  { id: "plate", label: "Plate", colorParam: "color_plate", extruder: 1, initialColor: "#F2F2F2" },
+  { id: "code", label: "QR code", colorParam: "color_code", extruder: 2, initialColor: "#1A1A1A" },
+  { id: "icon", label: "Icon", colorParam: "color_icon", extruder: 2, initialColor: "#1A1A1A" },
+  { id: "frame", label: "Frame", colorParam: "color_frame", extruder: 2, initialColor: "#1A1A1A" },
+  { id: "stand", label: "Stand", colorParam: "color_stand", extruder: 1, initialColor: "#F2F2F2", object: "stand" },
+];
+// One extruder: icon in the code colour, stand in the plate colour
+const shownColor = (id, v) => v.print_mode === "single"
+  ? v[id === "icon" ? "color_code" : id === "stand" ? "color_plate" : `color_${id}`]
+  : v[`color_${id}`];
 
 // Extruder of each part for the 3MF, and the colour of each physical extruder (1..count)
 function assignment(v, target) {
   if (v.print_mode === "single") {
     // EasyPrint: two colours on top of each other -> EasyPrint offers "Color change" itself.
     // PrusaSlicer: one extruder, the colour change is in the 3MF (M600)
-    return target === "easyprint"
-      ? { extruders: { plate: 1, code: 2 }, colours: [v.color_plate, v.color_code] }
-      : { extruders: { plate: 1, code: 1 }, colours: [v.color_plate] };
+    const top = target === "easyprint" ? 2 : 1;
+    return {
+      extruders: { plate: 1, code: top, icon: top, frame: 1, stand: 1 },
+      colours: target === "easyprint" ? [v.color_plate, v.color_code] : [v.color_plate],
+    };
   }
   const n = Math.max(1, Math.min(8, v.extruders | 0));
-  const ex = { plate: Math.min(v.extruder_plate, n), code: Math.min(v.extruder_code, n) };
-  const colours = Array.from({ length: n }, (_, i) =>
-    ex.plate === i + 1 ? v.color_plate : ex.code === i + 1 ? v.color_code : COLORLESS);
-  if (ex.plate === ex.code) colours[ex.plate - 1] = v.color_plate;
-  return { extruders: ex, colours };
+  const extruders = {}, colours = Array(n).fill(null);
+  for (const p of PARTS) {
+    const e = Math.min(Math.max(1, v[`extruder_${p.id}`] | 0), n);
+    extruders[p.id] = e;
+    if (active[p.id](v) && !colours[e - 1]) colours[e - 1] = v[`color_${p.id}`];
+  }
+  return { extruders, colours: colours.map((c) => c ?? COLORLESS) };
 }
 
 // EasyPrint reads the extruder colours from this file (the format of PrusaSlicer's colour mixing);
@@ -34,16 +55,6 @@ const spectrumJson = (colours) => JSON.stringify({
   physical_extruders: colours.map((c, i) => ({ id: i + 1, color: c.toUpperCase() })),
   virtual_extruders: [],
 }, null, 2);
-
-// PrusaSlicer template: replace only extruder_colour (the colour of each tool) in the user's own project settings
-export function templateWithColours(text, colours) {
-  const m = text.match(/^; extruder_colour = (.*)$/m);
-  const old = m ? m[1].split(";") : [];
-  const n = template.tools(text);
-  const list = Array.from({ length: n }, (_, i) => colours[i] && colours[i] !== COLORLESS ? colours[i].toUpperCase() : (old[i] || "\"\""));
-  const line = `; extruder_colour = ${list.join(";")}`;
-  return m ? text.replace(/^; extruder_colour = .*$/m, line) : text.replace(/\s*$/, `\n${line}\n`);
-}
 
 // Information read from a PrusaSlicer project (Metadata/Slic3r_PE.config)
 export const template = {
@@ -61,40 +72,60 @@ export const template = {
   },
 };
 
+// PrusaSlicer template: replace only extruder_colour (the colour of each tool) in the user's own project settings
+export function templateWithColours(text, colours) {
+  const m = text.match(/^; extruder_colour = (.*)$/m);
+  const old = m ? m[1].split(";") : [];
+  const n = template.tools(text);
+  const list = Array.from({ length: n }, (_, i) => colours[i] && colours[i] !== COLORLESS ? colours[i].toUpperCase() : (old[i] || "\"\""));
+  const line = `; extruder_colour = ${list.join(";")}`;
+  return m ? text.replace(/^; extruder_colour = .*$/m, line) : text.replace(/\s*$/, `\n${line}\n`);
+}
+
+const extruderOptions = Array.from({ length: 8 }, (_, i) => ({ name: String(i + 1), value: i + 1 }));
+const multi = (v) => v.print_mode !== "single";
+const squaresFull = (v) => v.module_style === "squares" && v.module_size >= 100;
+
 export default {
   title: "QR Code Generator",
   subtitle: "3D-printable QR codes: choose the content, the design and the colours. The 3MF is ready for PrusaSlicer and EasyPrint, for printers with several extruders or with a colour change.",
   fileName: "qr-code",
   listParam: null,
-  listGap: 5,
+  listGap: 10,
   content,
   itemName: (v, state) => content.nameOf(state),
   partParam: "part",
-  parts: [
-    { id: "plate", label: "Plate", colorParam: "color_plate", extruder: 1 },
-    { id: "code", label: "QR code", colorParam: "color_code", extruder: 2 },
-  ],
+  parts: PARTS.map((p) => ({ ...p, when: active[p.id], colorOf: (v) => shownColor(p.id, v) })),
   maxExtruders: 8,
+  // Values passed to model.scad in addition to the form: icon of the content type, frame split for one extruder
+  defines: (v, state) => ({ icon_type: state?.type ?? "link", merge_frame: v.print_mode === "single" }),
   // Generator settings that are not OpenSCAD parameters (not passed to model.scad)
   internalParams: [
-    { name: "print_mode", group: "Colours and printing", type: "string", initial: "multi",
+    { name: "print_mode", group: GROUP, type: "string", initial: "multi",
       options: [{ name: "Several extruders / tool changer", value: "multi" }, { name: "One extruder with colour change", value: "single" }],
-      caption: "Several extruders: each part gets its own extruder (tool). One extruder: the printer pauses at the top of the plate for a filament change (raised code only)." },
-    { name: "extruders", group: "Colours and printing", type: "number", initial: 2, min: 1, max: 8, step: 1,
+      caption: "Several extruders: each part gets its own extruder (tool). One extruder: the printer stops at the top of the plate for a filament change (raised code only); icon and frame take the colours of code and plate." },
+    { name: "extruders", group: GROUP, type: "number", initial: 2, min: 1, max: 8, step: 1,
       caption: "Number of extruders or tools of your printer." },
-    { name: "color_plate", group: "Colours and printing", type: "string", initial: "#F2F2F2", caption: "Colour of the plate (light)." },
-    { name: "extruder_plate", group: "Colours and printing", type: "number", initial: 1,
-      options: Array.from({ length: 8 }, (_, i) => ({ name: String(i + 1), value: i + 1 })), caption: "Extruder (tool) that prints the plate." },
-    { name: "color_code", group: "Colours and printing", type: "string", initial: "#1A1A1A", caption: "Colour of the QR code (dark). Keep a strong contrast to the plate." },
-    { name: "extruder_code", group: "Colours and printing", type: "number", initial: 2,
-      options: Array.from({ length: 8 }, (_, i) => ({ name: String(i + 1), value: i + 1 })), caption: "Extruder (tool) that prints the QR code." },
+    ...PARTS.flatMap((p) => [
+      { name: `color_${p.id}`, group: GROUP, type: "string", initial: p.initialColor, caption: `Colour of the ${p.label.toLowerCase()}.` },
+      { name: `extruder_${p.id}`, group: GROUP, type: "number", initial: p.extruder, options: extruderOptions,
+        caption: `Extruder (tool) that prints the ${p.label.toLowerCase()}.` },
+    ]),
   ],
   labels: {
     size: "Code size (mm)", quiet_zone: "Quiet zone (modules)", margin: "Plate margin (mm)", corner_radius: "Corner radius (mm)",
     base_height: "Plate thickness (mm)", surface: "Surface", code_height: "Code height (mm)", inlay_depth: "Inlay thickness (mm)",
     recess_depth: "Recess depth (mm)", module_style: "Module shape", module_size: "Module size (%)", module_rounding: "Rounding (%)",
-    finder_style: "Finder patterns", print_mode: "Printer", extruders: "Number of extruders",
-    color_plate: "Plate colour", extruder_plate: "Plate extruder", color_code: "Code colour", extruder_code: "Code extruder",
+    finder_style: "Finder patterns", diagonal_bridges: "Diagonal bridges", bridge_width: "Bridge width (mm)",
+    icon: "Type icon", icon_position: "Icon position", icon_size: "Icon size (%)",
+    frame: "Frame", frame_width: "Frame width (mm)",
+    stand: "Stand", stand_angle: "Angle (°)", stand_height: "Stand height (mm)", stand_slot_clearance: "Slot tolerance (mm)",
+    stand_slot_border: "Slot border (mm)", stand_depth: "Rear depth (mm)", stand_front: "Front extension (mm)",
+    magnets: "Magnets", magnet_diameter: "Magnet diameter (mm)", magnet_height: "Magnet height (mm)", magnet_inset: "Distance from corner (mm)",
+    magnet_cover: "Cover (mm)", magnet_center: "Centre magnet", hanger_hole: "Hanging hole", hanger_diameter: "Hole diameter (mm)",
+    hanger_inset: "Distance from top (mm)",
+    print_mode: "Printer", extruders: "Number of extruders",
+    ...Object.fromEntries(PARTS.flatMap((p) => [[`color_${p.id}`, `${p.label} colour`], [`extruder_${p.id}`, `${p.label} extruder`]])),
   },
   optionHelp: {
     surface: {
@@ -102,60 +133,99 @@ export default {
       flat: "code inlaid into the plate, flush with its top; needs two extruders",
       recessed: "code inlaid below the plate top; needs two extruders",
     },
+    magnets: {
+      open: "pockets in the bottom; glue the magnets in after printing (works everywhere)",
+      embedded: "closed chambers; the printer pauses to insert the magnets (PrusaSlicer only, EasyPrint ignores pauses)",
+    },
   },
   dependencies: {
     // One extruder: a colour change works only when the colours are on top of each other
-    surface: { options: (v) => (v.print_mode === "single" ? ["raised"] : ["raised", "flat", "recessed"]) },
+    surface: { options: (v) => (multi(v) ? ["raised", "flat", "recessed"] : ["raised"]) },
     code_height: { enabled: (v) => v.surface === "raised" },
     inlay_depth: { enabled: (v) => v.surface !== "raised", max: (v) => Math.max(0.2, v.base_height - MIN_FLOOR) },
     recess_depth: { enabled: (v) => v.surface === "recessed", max: (v) => Math.max(0.2, v.base_height - MIN_FLOOR - v.inlay_depth) },
-    module_rounding: { enabled: (v) => v.module_style === "squares" },
-    // Dots of the full module size would touch each other in single points
-    module_size: { max: (v) => (v.module_style === "dots" ? 90 : 100) },
-    extruders: { enabled: (v) => v.print_mode === "multi" },
-    extruder_plate: { enabled: (v) => v.print_mode === "multi", options: (v) => Array.from({ length: v.extruders }, (_, i) => i + 1) },
-    extruder_code: { enabled: (v) => v.print_mode === "multi", options: (v) => Array.from({ length: v.extruders }, (_, i) => i + 1) },
+    // Dots of the full module size would touch each other in single points; blocks always fill the module
+    module_size: { enabled: (v) => v.module_style !== "blocks", max: (v) => (v.module_style === "dots" ? 90 : 100) },
+    module_rounding: { enabled: (v) => v.module_style !== "dots" },
+    diagonal_bridges: { enabled: (v) => v.module_style === "blocks" || squaresFull(v) },
+    bridge_width: { enabled: (v) => v.diagonal_bridges && (v.module_style === "blocks" || squaresFull(v)) },
+    icon_position: { enabled: (v) => v.icon },
+    icon_size: { enabled: (v) => v.icon },
+    frame: { enabled: (v) => !v.stand },
+    frame_width: { enabled: (v) => v.frame && !v.stand },
+    ...Object.fromEntries(["stand_angle", "stand_height", "stand_slot_clearance", "stand_slot_border", "stand_depth", "stand_front"]
+      .map((k) => [k, { enabled: (v) => v.stand }])),
+    ...Object.fromEntries(["magnet_diameter", "magnet_height", "magnet_inset"].map((k) => [k, { enabled: (v) => v.magnets !== "none" }])),
+    magnet_cover: { enabled: (v) => v.magnets === "embedded" },
+    magnet_center: { enabled: (v) => v.magnets === "embedded" },
+    hanger_diameter: { enabled: (v) => v.hanger_hole },
+    hanger_inset: { enabled: (v) => v.hanger_hole },
+    extruders: { enabled: multi },
+    // Colours: one extruder shows only plate and code; extruders only with several extruders
+    ...Object.fromEntries(PARTS.flatMap((p) => [
+      [`color_${p.id}`, { enabled: (v) => active[p.id](v) && (multi(v) || ["plate", "code"].includes(p.id)) }],
+      [`extruder_${p.id}`, { enabled: (v) => multi(v) && active[p.id](v), options: (v) => Array.from({ length: v.extruders }, (_, i) => i + 1) }],
+    ])),
   },
   // PrusaSlicer template (own project) for the tool colours
   templateSupport: true,
 
-  // 3MF for target "file" / "prusaslicer" / "easyprint": extruder per part and additional files
-  export3mf: ({ target, vals: v, template: tpl }) => {
+  // 3MF for target "file" / "prusaslicer" / "easyprint": extruder per part, parts to skip and additional files
+  export3mf: ({ target, vals: v, template: tpl, echo }) => {
     const { extruders, colours } = assignment(v, target);
     const extra = { "Metadata/Prusa_Slicer_full_spectrum.json": spectrumJson(colours) };
     const useTemplate = tpl && target !== "easyprint" && template.tools(tpl.text) >= colours.length;
-    if (v.print_mode === "single" && target !== "easyprint") {
-      // Colour change at the top of the plate: PrusaSlicer runs it before the first layer above print_z
-      const z = v.base_height + 0.01;
+    const single = v.print_mode === "single";
+    // Codes per height for PrusaSlicer (EasyPrint ignores them): pause for embedded magnets, colour change.
+    // PrusaSlicer runs a code before the first layer whose top is above print_z.
+    const codes = [];
+    if (target !== "easyprint") {
+      if (echo?.pause > 0) codes.push([echo.pause + 0.01, `type="1" extruder="1" color="" extra="Insert the magnets" gcode="M601"`]);
+      if (single) codes.push([(echo?.base ?? v.base_height) + 0.01, `type="0" extruder="1" color="${esc(v.color_code.toUpperCase())}" extra="" gcode="M600"`]);
+    }
+    if (codes.length) {
       extra["Metadata/Prusa_Slicer_custom_gcode_per_print_z.xml"] = `<?xml version="1.0" encoding="utf-8"?>
 <custom_gcodes_per_print_z bed_idx="0">
- <code print_z="${fmt(z)}" type="0" extruder="1" color="${esc(v.color_code.toUpperCase())}" extra="" gcode="M600"/>
- <mode value="SingleExtruder"/>
+${codes.sort((a, b) => a[0] - b[0]).map(([z, a]) => ` <code print_z="${fmt(z)}" ${a}/>`).join("\n")}
+ <mode value="${single ? "SingleExtruder" : "MultiExtruder"}"/>
 </custom_gcodes_per_print_z>
 `;
-      // An empty project configuration makes PrusaSlicer load the colour change without touching any profile
-      extra["Metadata/Slic3r_PE.config"] = useTemplate ? templateWithColours(tpl.text, colours) : "";
-    } else if (useTemplate) {
-      extra["Metadata/Slic3r_PE.config"] = templateWithColours(tpl.text, colours);
     }
-    return { extruders, extra };
+    // A project configuration is needed for the codes; an empty one leaves all profiles unchanged
+    if (useTemplate) extra["Metadata/Slic3r_PE.config"] = templateWithColours(tpl.text, colours);
+    else if (codes.length) extra["Metadata/Slic3r_PE.config"] = "";
+    // One extruder: the colour change would also change the colour of the stand -> print the stand separately (STL)
+    return { extruders, extra, skip: single ? ["stand"] : [] };
   },
 
   // Information below the buttons (HTML)
-  info: (v, qr) => {
+  info: (v, qr, echo) => {
     if (!qr?.ok) return "";
-    const p = pitchOf(v, qr.size);
+    const p = echo?.pitch ?? v.size / (qr.size + 2 * v.quiet_zone);
     const warn = p < 1 ? `<p class="error small">Modules of ${fmt(p)} mm are too small for a reliable print. Make the code larger, use a lower error correction or shorten the content.</p>`
       : p < 1.5 ? `<p class="hint small warn">Modules of ${fmt(p)} mm: print with a 0.4 mm nozzle and fine layers; 1.5 mm or more is safer.</p>` : "";
-    const mode = v.print_mode === "single"
-      ? `<p class="hint small">One extruder: PrusaSlicer pauses at ${fmt(v.base_height)} mm for the filament change (colour change in the 3MF, open with <em>File → Open Project</em>). EasyPrint offers <em>Color change</em> itself.</p>`
-      : `<p class="hint small">Plate on extruder ${Math.min(v.extruder_plate, v.extruders)}, code on extruder ${Math.min(v.extruder_code, v.extruders)}. EasyPrint shows the colours chosen here; PrusaSlicer shows the colours of your loaded filaments, or the colours chosen here with a PrusaSlicer template.</p>`;
+    const rows = [
+      ["Modules", `${qr.size} × ${qr.size} (version ${qr.version}, error correction ${qr.eccName})`],
+      ["Module size", `${fmt(p)} mm`],
+    ];
+    if (echo) {
+      rows.push(["Plate", `${fmt(echo.plate[0])} × ${fmt(echo.plate[1])} × ${fmt(echo.base)} mm` + (echo.base > v.base_height + 1e-6 ? " (thicker for the magnets)" : "")]);
+      if (echo.tab > 0) rows.push(["Stand tab", `${fmt(echo.tab)} mm at the bottom of the plate (goes into the slot)`]);
+      if (echo.stand) rows.push(["Stand", `${fmt(echo.stand[0])} × ${fmt(echo.stand[1])} × ${fmt(echo.stand[2])} mm`]);
+      if (echo.pause > 0) rows.push(["Magnet pause", `at ${fmt(echo.pause)} mm`]);
+    }
+    const notes = [];
+    if (v.print_mode === "single") {
+      notes.push(`One extruder: PrusaSlicer changes the filament at ${fmt(echo?.base ?? v.base_height)} mm (colour change in the 3MF, open with <em>File → Open Project</em>). EasyPrint offers <em>Color change</em> itself.`);
+      if (v.stand) notes.push("The stand is not in the 3MF (the colour change would affect it too): use the stand STL from <em>Download STL</em>.");
+    } else {
+      notes.push("EasyPrint shows the colours chosen here; PrusaSlicer shows the colours of your loaded filaments, or the colours chosen here with a PrusaSlicer template.");
+    }
+    if (echo?.pause > 0) notes.push("Embedded magnets: the pause is in the 3MF for PrusaSlicer. EasyPrint ignores it; use open pockets there.");
+    if (v.icon && echo && !echo.icon) notes.push("No icon for this content type.");
     return `<h2>QR code</h2>
-<table class="levels"><tbody>
-<tr><td>Modules</td><td>${qr.size} × ${qr.size} (version ${qr.version}, error correction ${qr.eccName})</td></tr>
-<tr><td>Module size</td><td>${fmt(p)} mm</td></tr>
-<tr><td>Plate</td><td>${fmt(plateSide(v))} × ${fmt(plateSide(v))} × ${fmt(v.base_height)} mm</td></tr>
-</tbody></table>${warn}${mode}
+<table class="levels"><tbody>${rows.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join("")}</tbody></table>${warn}
+${notes.map((t) => `<p class="hint small">${t}</p>`).join("\n")}
 <p class="hint small">Test the code with your phone before printing a large batch: scan the preview on the screen.</p>`;
   },
 };

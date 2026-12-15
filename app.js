@@ -206,7 +206,8 @@ function showItems(items, vals) {
     for (const r of item.parts) {
       const geo = loader.parse(r.stl);
       geo.computeVertexNormals();
-      const color = /^#[0-9a-f]{6}$/i.test(vals[r.part.colorParam]) ? vals[r.part.colorParam] : "#f2a33a";
+      const want = r.part.colorOf ? r.part.colorOf(vals) : vals[r.part.colorParam];
+      const color = /^#[0-9a-f]{6}$/i.test(want) ? want : "#f2a33a";
       const materials = materialsFor(color);
       const mesh = new THREE.Mesh(geo, materials.solid);
       mesh.userData.materials = materials;
@@ -244,7 +245,7 @@ const internalParams = config.internalParams || [];
 const allParams = () => [...params, ...internalParams];
 // Content of the QR code (config.content): state, and the encoded code of the last render
 const C = config.content;
-let contentState = C ? C.defaultState() : null, lastQr = null;
+let contentState = C ? C.defaultState() : null, lastQr = null, lastEcho = null;
 const contentEl = $("content");
 function mountContent() { if (C && contentEl) C.mount(contentEl, contentState, changed); }
 let fontFamilies = {};   // { family: { style: file } } from fonts/fonts.json
@@ -739,6 +740,7 @@ async function render() {
     lastQr = r;
     qrDefs = { qr: r.bits };
   }
+  if (config.defines) qrDefs = { ...qrDefs, ...config.defines(allVals, contentState) };
   const names = listOf(vals);
   if (!names.length) {
     setStatus("Enter at least one name.", true);
@@ -747,6 +749,7 @@ async function render() {
   }
   const t0 = performance.now();
   const items = [], logs = [];
+  lastEcho = null;
   let error = null;
   for (const [i, name] of names.entries()) {
     setStatus(names.length > 1 ? `Generating ${i + 1} of ${names.length} …` : "Generating …");
@@ -759,10 +762,19 @@ async function render() {
       });
       if (!res.ok) { error = `${name} / ${part.label}: ${res.error}`; break; }
       logs.push(`--- ${name} / ${part.label} ---`, ...res.log);
+      // Information from the model: ECHO: "INFO={...}" (JSON)
+      for (const l of res.log) {
+        const m = l.match(/^ECHO: "INFO=(.*)"$/);
+        if (m) try { lastEcho = JSON.parse(m[1].replace(/\\"/g, '"')); } catch { /* ignore */ }
+      }
       parts.push({ part, stl: res.stl });
     }
     if (error) break;
-    items.push({ name, parts });
+    const main = parts.filter((r) => !r.part.object);
+    items.push({ name, parts: main });
+    for (const obj of [...new Set(parts.filter((r) => r.part.object).map((r) => r.part.object))]) {
+      items.push({ name: `${name} ${obj}`, object: obj, parts: parts.filter((r) => r.part.object === obj) });
+    }
   }
   if (!error) {
     layout(items);
@@ -795,7 +807,7 @@ let lastVals = null;
 const infoEl = document.getElementById("info");
 function showInfo(vals) {
   if (!infoEl) return;
-  infoEl.innerHTML = config.info ? config.info(vals, lastQr) : "";
+  infoEl.innerHTML = config.info ? config.info(vals, lastQr, lastEcho) : "";
   infoEl.hidden = !config.info;
 }
 infoEl?.addEventListener("click", async (e) => {
@@ -865,8 +877,10 @@ function layout(items) {
 // ---------- Export ----------
 const safe = (s) => String(s).replace(/[^\p{L}\p{N}.-]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 60);
 function baseName(items) {
-  if (items.length === 1) return `${config.fileName}_${safe(items[0].name)}`;
-  return `${config.fileName}_${items.length}-names`;
+  // Additional objects (e.g. a stand) belong to the first item
+  const main = items.filter((it) => !it.object);
+  if (main.length === 1) return `${config.fileName}_${safe(main[0].name)}`;
+  return `${config.fileName}_${main.length}-names`;
 }
 
 function save(data, name, type) {
@@ -989,8 +1003,9 @@ ${configObjects.join("\n")}
 
 function current3mf(target = "file") {
   if (config.export3mf) {
-    const { extruders, extra } = config.export3mf({ target, vals: { ...values(), ...values(true) }, template: loadTemplate() });
-    return build3mf(lastItems, extruders, extra);
+    const { extruders, extra, skip = [] } = config.export3mf({ target, vals: { ...values(), ...values(true) }, template: loadTemplate(), echo: lastEcho });
+    const items = lastItems.map((it) => ({ ...it, parts: it.parts.filter((r) => !skip.includes(r.part.id)) })).filter((it) => it.parts.length);
+    return build3mf(items, extruders, extra);
   }
   const extruders = Object.fromEntries(config.parts.map((p) => [p.id, p.extruder]));
   return build3mf(lastItems, extruders, config.extra3mf ? config.extra3mf(lastVals) : {});

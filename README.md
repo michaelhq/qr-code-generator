@@ -12,8 +12,14 @@ Based on the FreeCAD macro *QR-Code Generator* V1.03 (payload formats and design
 - Error correction L, M, Q or H (raised automatically when this needs no more modules); shows the encoded text,
   the QR version, the number of modules and the module size
 - **Surface:** raised code on the plate, flat inlay (flush with the plate top) or recessed inlay
-- **Design:** squares (touching or separate, with rounded corners) or dots; square or rounded finder patterns;
-  quiet zone, plate margin, corner radius, plate thickness
+- **Design:** squares (touching or separate, rounded), blocks (connected areas with rounded inner and outer corners),
+  dots, horizontal or vertical capsules; square, rounded or circular finder patterns; diagonal bridges between modules
+  that touch only at a corner; quiet zone, plate margin, corner radius, plate thickness
+- **Type icon** of the content type next to the code (bottom, top, left or right; the plate is extended on that side)
+- **Frame** around the plate (as high as the raised code), or a separate **stand** (45° to 90°) with a slot;
+  the plate then gets a tab at the bottom
+- **Mounting:** magnets in open pockets (glued in) or embedded (the printer pauses to insert them; 4 corners and an
+  optional centre magnet; the plate gets thicker if needed), hanging hole at the top
 - **Colours and printing**
   - *Several extruders / tool changer* (1 to 8): plate and code are parts of one object, each with its own extruder
   - *One extruder with colour change* (raised code only): a filament change at the top of the plate
@@ -28,6 +34,13 @@ Based on the FreeCAD macro *QR-Code Generator* V1.03 (payload formats and design
 | **EasyPrint** | parts on their extruders, colours from the generator | two colours on top of each other; EasyPrint offers *Color change* itself |
 | **PrusaSlicer** | parts on their extruders; colours of your loaded filaments | colour change (`M600`) at the top of the plate, stored in the 3MF |
 | **PrusaSlicer with template** | as above, with the tool colours from the generator | as above |
+
+- Parts: plate, QR code, icon, frame and stand, each with its own colour and extruder. With one extruder, the icon takes
+  the colour of the code and the frame is split at the plate top (lower part with the plate, upper part with the code),
+  so that the colours stay on top of each other.
+- The stand is a separate object. With one extruder it is not in the 3MF (the colour change would change it too);
+  *Download STL* then contains the plate and the stand as separate files.
+- Embedded magnets: the pause (`M601`) is in the 3MF for PrusaSlicer. EasyPrint ignores pauses; use open pockets there.
 
 Open the 3MF in PrusaSlicer with *File → Open Project* (or *Open as project* when dropping it).
 
@@ -47,8 +60,14 @@ Open the 3MF in PrusaSlicer with *File → Open Project* (or *Open as project* w
 - Touching squares are one area: horizontal runs joined, separated by 0.005 mm where areas meet only at a corner
   (otherwise the outline would pinch to a point), corners rounded with `offset()`.
 - Dots are at most 90 % of a module, so they never touch.
-- Flat and recessed: the plate has a cavity with exactly the outline of the code; the code part fills it.
+- Flat and recessed: the plate has a cavity with exactly the outline of the code (and the icon); the code part fills it.
   At least 0.6 mm of plate stays below the inlay.
+- Blocks: outer corners rounded with `offset()`, inner corners with a fillet wherever three of the four modules around a
+  grid point are dark. Diagonal bridges: a bar of one module length and at most a third of a module wide across the corner.
+- Stand: same construction as in the FreeCAD macro (blind slot at the plate angle, front bevel parallel to it, rear depth
+  at least the projected height of the plate at 69°, from 86° a front extension of 10 %).
+- `model.scad` reports plate size, thickness, module size, stand size and the pause height with `echo("INFO=…")`;
+  the page shows them below the buttons.
 
 ## Files
 | File | Purpose |
@@ -60,6 +79,7 @@ Open the 3MF in PrusaSlicer with *File → Open Project* (or *Open as project* w
 | `prusa.js` | Upload to Prusa and hand-off to EasyPrint and PrusaSlicer |
 | `worker.js` | Loads the engine and renders with `-D name=value` (Manifold backend) |
 | `vendor/` | OpenSCAD (WebAssembly), three.js, fflate and the QR code library, see `vendor/README.md` |
+| `icons/` | Type icons (SVG, Font Awesome Free), see `icons/LICENSE.md` |
 | `fonts/` | `fonts.conf` and Liberation Sans for OpenSCAD |
 | `scripts/update-vendor.ps1` | Downloads the pinned third-party files into `vendor/` and `fonts/` and checks them against `vendor/SHA256SUMS` |
 | `scripts/test-local.ps1` | Local test server (PowerShell 7) |
@@ -76,13 +96,11 @@ Run from the project folder:
     .\scripts\update-vendor.ps1      # once: downloads OpenSCAD, three.js, fflate and the fonts
     .\scripts\test-local.ps1         # http://localhost:8000 (Ctrl+C to stop)
 
-## Planned
-Blocks and capsules, diagonal bridges, type icons, outer frame, stand, magnets and hanger hole.
-
 ## Licenses
 - Generator and model: MIT License (see `LICENSE`)
 - QR encoding: [QR Code generator library](https://www.nayuki.io/page/qr-code-generator-library) by Project Nayuki, MIT (`vendor/qrcodegen/`)
 - OpenSCAD (WebAssembly build in `vendor/openscad/`): GPL-2.0-or-later; source code: see `vendor/README.md`
 - three.js, fflate (`vendor/`): MIT
+- Type icons (`icons/`): Font Awesome Free 7.2.0 by Fonticons, Inc., CC BY 4.0
 - Liberation Sans (`fonts/`): SIL Open Font License 1.1
 - QR Code is a registered trademark of DENSO WAVE INCORPORATED.

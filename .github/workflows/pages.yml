@@ -25,7 +25,7 @@ jobs:
       - name: Assemble site
         run: |
           mkdir _site
-          cp -r index.html app.js config.js content.js prusa.js worker.js style.css *.scad LICENSE vendor fonts _site/
+          cp -r index.html app.js config.js content.js prusa.js worker.js style.css *.scad LICENSE vendor fonts icons _site/
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

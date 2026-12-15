@@ -6,7 +6,8 @@ import OpenSCAD from "./vendor/openscad/openscad.js";
 const MODEL = "./model.scad";
 const ENGINE_ARGS = ["--enable=textmetrics"];
 // Files the model imports (fetched once, written to the same path in the virtual file system)
-const ASSETS = [];
+const ASSETS = ["link", "wifi", "vcard", "email", "phone", "sms", "whatsapp", "telegram", "signal", "threema", "text", "location"]
+  .map((t) => `icons/${t}.svg`);
 const EMPTY = {};
 let assets = [];        // [path, Uint8Array]
 let ready;              // promise for one-time initialisation
