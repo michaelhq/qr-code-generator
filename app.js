@@ -280,6 +280,7 @@ const prettify = (name) => name.replace(/_/g, " ").replace(/^./, (c) => c.toUppe
 
 function buildForm(list, overrides) {
   form.innerHTML = "";
+  form.classList.toggle("compact", !!config.compact);
   const groups = new Map();
   const groupFor = (name) => {
     if (!groups.has(name)) {
@@ -405,7 +406,7 @@ function field(p, value) {
     if (p.max != null) input.max = p.max;
     input.value = value;
     input.getValue = () => (input.value === "" ? p.initial : Number(input.value));
-    if (p.min != null && p.max != null) {
+    if (p.min != null && p.max != null && !config.compact) {
       const range = document.createElement("input");
       range.type = "range";
       range.min = p.min; range.max = p.max; range.step = input.step; range.value = value;
@@ -601,12 +602,24 @@ function updateDependencies() {
         if (next !== val) { el.value = next; if (range) range.value = next; adjusted = true; }
       }
     }
+    // Forced value (e.g. one of two options must stay on)
+    if (dep.value) {
+      const forced = dep.value(v);
+      el.disabled = forced !== undefined;
+      if (forced !== undefined && JSON.stringify(el.getValue()) !== JSON.stringify(forced)) {
+        if (el.type === "checkbox") el.checked = !!forced; else setField(name, forced);
+        v[name] = forced;
+        adjusted = true;
+      }
+    }
     if (dep.enabled) {
       const on = !!dep.enabled(v);
       const field = el.closest(".field");
       if (field) field.hidden = !on;
     }
   }
+  // Hide groups without a visible field
+  for (const fs of form.querySelectorAll("fieldset")) fs.hidden = ![...fs.querySelectorAll(":scope > .field")].some((f) => !f.hidden);
   return adjusted;
 }
 

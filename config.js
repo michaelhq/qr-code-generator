@@ -8,12 +8,13 @@ const COLORLESS = "#808080";
 const GROUP = "Colours and printing";
 
 // Parts that exist with the current settings (same rules as model.scad)
+const hasPlate = (v) => v.plate !== false || v.code === false;   // without a code the plate is always made
 const active = {
-  plate: () => true,
-  code: () => true,
-  icon: (v) => !!v.icon,
-  frame: (v) => !!v.frame && !v.stand && v.print_mode !== "single",   // one extruder: the frame is part of plate and code
-  stand: (v) => !!v.stand,
+  plate: hasPlate,
+  code: (v) => v.code !== false,
+  icon: (v) => !!v.icon && v.code !== false,
+  frame: (v) => !!v.frame && !v.stand && hasPlate(v) && v.print_mode !== "single",   // one extruder: the frame is part of plate and code
+  stand: (v) => !!v.stand && hasPlate(v),
 };
 const PARTS = [
   { id: "plate", label: "Plate", colorParam: "color_plate", extruder: 1, initialColor: "#F2F2F2" },
@@ -113,10 +114,12 @@ export default {
     ]),
   ],
   labels: {
-    size: "Code size (mm)", quiet_zone: "Quiet zone (modules)", margin: "Plate margin (mm)", corner_radius: "Corner radius (mm)",
+    size: "Code size (mm)", quiet_zone: "Quiet zone (modules)", plate: "Plate", corner_radius: "Corner radius (mm)",
+    margin_top: "Margin top (mm)", margin_bottom: "Margin bottom (mm)", margin_left: "Margin left (mm)", margin_right: "Margin right (mm)",
+    round_plate: "Even millimetres", code: "QR code object",
     base_height: "Plate thickness (mm)", surface: "Surface", code_height: "Code height (mm)", inlay_depth: "Inlay thickness (mm)",
     recess_depth: "Recess depth (mm)", module_style: "Module shape", module_size: "Module size (%)", module_rounding: "Rounding (%)",
-    finder_style: "Finder patterns", diagonal_bridges: "Diagonal bridges", bridge_width: "Bridge width (mm)",
+    finder_border: "Finder border (%)", finder_centre: "Finder centre (%)", diagonal_bridges: "Diagonal bridges", bridge_width: "Bridge width (mm)",
     icon: "Type icon", icon_position: "Icon position", icon_size: "Icon size (%)",
     frame: "Frame", frame_width: "Frame width (mm)",
     stand: "Stand", stand_angle: "Angle (°)", stand_height: "Stand height (mm)", stand_slot_clearance: "Slot tolerance (mm)",
@@ -139,9 +142,14 @@ export default {
     },
   },
   dependencies: {
-    // One extruder: a colour change works only when the colours are on top of each other
-    surface: { options: (v) => (multi(v) ? ["raised", "flat", "recessed"] : ["raised"]) },
-    code_height: { enabled: (v) => v.surface === "raised" },
+    // At least one of plate and code: switching one off keeps the other on
+    plate: { value: (v) => (v.code ? undefined : true) },
+    code: { value: (v) => (v.plate ? undefined : true) },
+    ...Object.fromEntries(["base_height", "corner_radius", "margin_top", "margin_bottom", "margin_left", "margin_right", "round_plate"]
+      .map((k) => [k, { enabled: (v) => v.plate }])),
+    // One extruder: a colour change works only when the colours are on top of each other; without a plate only raised
+    surface: { options: (v) => (multi(v) && v.plate ? ["raised", "flat", "recessed"] : ["raised"]) },
+    code_height: { enabled: (v) => v.surface === "raised" && v.code },
     inlay_depth: { enabled: (v) => v.surface !== "raised", max: (v) => Math.max(0.2, v.base_height - MIN_FLOOR) },
     recess_depth: { enabled: (v) => v.surface === "recessed", max: (v) => Math.max(0.2, v.base_height - MIN_FLOOR - v.inlay_depth) },
     // Dots of the full module size would touch each other in single points; blocks always fill the module
@@ -149,17 +157,23 @@ export default {
     module_rounding: { enabled: (v) => v.module_style !== "dots" },
     diagonal_bridges: { enabled: (v) => v.module_style === "blocks" || squaresFull(v) },
     bridge_width: { enabled: (v) => v.diagonal_bridges && (v.module_style === "blocks" || squaresFull(v)) },
-    icon_position: { enabled: (v) => v.icon },
-    icon_size: { enabled: (v) => v.icon },
-    frame: { enabled: (v) => !v.stand },
-    frame_width: { enabled: (v) => v.frame && !v.stand },
+    // Icon: as an object with the code, or engraved in the plate (flat / recessed without a code)
+    icon: { enabled: (v) => v.code || v.surface !== "raised" },
+    icon_position: { enabled: (v) => v.icon && (v.code || v.surface !== "raised") },
+    icon_size: { enabled: (v) => v.icon && (v.code || v.surface !== "raised") },
+    // Frame, stand and mounting need the plate
+    frame: { enabled: (v) => !v.stand && v.plate },
+    frame_width: { enabled: (v) => v.frame && !v.stand && v.plate },
+    stand: { enabled: (v) => v.plate },
     ...Object.fromEntries(["stand_angle", "stand_height", "stand_slot_clearance", "stand_slot_border", "stand_depth", "stand_front"]
-      .map((k) => [k, { enabled: (v) => v.stand }])),
-    ...Object.fromEntries(["magnet_diameter", "magnet_height", "magnet_inset"].map((k) => [k, { enabled: (v) => v.magnets !== "none" }])),
-    magnet_cover: { enabled: (v) => v.magnets === "embedded" },
-    magnet_center: { enabled: (v) => v.magnets === "embedded" },
-    hanger_diameter: { enabled: (v) => v.hanger_hole },
-    hanger_inset: { enabled: (v) => v.hanger_hole },
+      .map((k) => [k, { enabled: (v) => v.stand && v.plate }])),
+    magnets: { enabled: (v) => v.plate },
+    ...Object.fromEntries(["magnet_diameter", "magnet_height", "magnet_inset"].map((k) => [k, { enabled: (v) => v.plate && v.magnets !== "none" }])),
+    magnet_cover: { enabled: (v) => v.plate && v.magnets === "embedded" },
+    magnet_center: { enabled: (v) => v.plate && v.magnets === "embedded" },
+    hanger_hole: { enabled: (v) => v.plate },
+    hanger_diameter: { enabled: (v) => v.plate && v.hanger_hole },
+    hanger_inset: { enabled: (v) => v.plate && v.hanger_hole },
     extruders: { enabled: multi },
     // Colours: one extruder shows only plate and code; extruders only with several extruders
     ...Object.fromEntries(PARTS.flatMap((p) => [
@@ -181,7 +195,7 @@ export default {
     const codes = [];
     if (target !== "easyprint") {
       if (echo?.pause > 0) codes.push([echo.pause + 0.01, `type="1" extruder="1" color="" extra="Insert the magnets" gcode="M601"`]);
-      if (single) codes.push([(echo?.base ?? v.base_height) + 0.01, `type="0" extruder="1" color="${esc(v.color_code.toUpperCase())}" extra="" gcode="M600"`]);
+      if (single && hasPlate(v) && v.code !== false) codes.push([(echo?.base ?? v.base_height) + 0.01, `type="0" extruder="1" color="${esc(v.color_code.toUpperCase())}" extra="" gcode="M600"`]);
     }
     if (codes.length) {
       extra["Metadata/Prusa_Slicer_custom_gcode_per_print_z.xml"] = `<?xml version="1.0" encoding="utf-8"?>
@@ -208,14 +222,14 @@ ${codes.sort((a, b) => a[0] - b[0]).map(([z, a]) => ` <code print_z="${fmt(z)}" 
       ["Modules", `${qr.size} × ${qr.size} (version ${qr.version}, error correction ${qr.eccName})`],
       ["Module size", `${fmt(p)} mm`],
     ];
-    if (echo) {
+    if (echo && echo.has_plate !== false) {
       rows.push(["Plate", `${fmt(echo.plate[0])} × ${fmt(echo.plate[1])} × ${fmt(echo.base)} mm` + (echo.base > v.base_height + 1e-6 ? " (thicker for the magnets)" : "")]);
       if (echo.tab > 0) rows.push(["Stand tab", `${fmt(echo.tab)} mm at the bottom of the plate (goes into the slot)`]);
       if (echo.stand) rows.push(["Stand", `${fmt(echo.stand[0])} × ${fmt(echo.stand[1])} × ${fmt(echo.stand[2])} mm`]);
       if (echo.pause > 0) rows.push(["Magnet pause", `at ${fmt(echo.pause)} mm`]);
     }
     const notes = [];
-    if (v.print_mode === "single") {
+    if (v.print_mode === "single" && hasPlate(v) && v.code !== false) {
       notes.push(`One extruder: PrusaSlicer changes the filament at ${fmt(echo?.base ?? v.base_height)} mm (colour change in the 3MF, open with <em>File → Open Project</em>). EasyPrint offers <em>Color change</em> itself.`);
       if (v.stand) notes.push("The stand is not in the 3MF (the colour change would affect it too): use the stand STL from <em>Download STL</em>.");
     } else {

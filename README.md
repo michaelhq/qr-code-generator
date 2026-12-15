@@ -13,8 +13,11 @@ Based on the FreeCAD macro *QR-Code Generator* V1.03 (payload formats and design
   the QR version, the number of modules and the module size
 - **Surface:** raised code on the plate, flat inlay (flush with the plate top) or recessed inlay
 - **Design:** squares (touching or separate, rounded), blocks (connected areas with rounded inner and outer corners),
-  dots, horizontal or vertical capsules; square, rounded or circular finder patterns; diagonal bridges between modules
-  that touch only at a corner; quiet zone, plate margin, corner radius, plate thickness
+  dots, horizontal or vertical capsules; finder patterns with separate rounding of ring and centre (square to circle);
+  diagonal bridges between modules that touch only at a corner
+- **Plate:** thickness, corner radius, margin per side; width and height rounded up to even millimetres (optional)
+- **Parts:** plate and code can be switched off individually (code only, or plate only with the code engraved
+  for a flat or recessed surface)
 - **Type icon** of the content type next to the code (bottom, top, left or right; the plate is extended on that side)
 - **Frame** around the plate (as high as the raised code), or a separate **stand** (45° to 90°) with a slot;
   the plate then gets a tab at the bottom

@@ -72,7 +72,7 @@ h1 { font-size: 18px; margin: 0; }
 .hint { color: var(--muted); margin: 0 0 12px; }
 fieldset { border: 1px solid var(--border); border-radius: 6px; margin: 0 0 12px; padding: 8px 10px; background: var(--card); min-width: 0; }
 legend { font-weight: 600; padding: 0 4px; }
-.field { margin: 6px 0 12px; }
+.field { margin: 4px 0 8px; }
 .field .head { position: relative; display: flex; align-items: center; gap: 6px; margin-bottom: 3px; }
 .field .head label { font-weight: 500; }
 .tip { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%;
@@ -166,3 +166,21 @@ p.small { font-size: 12px; margin: 4px 0; }
 .field.template { display: block; }
 .template .actions { margin-top: 4px; }
 #content fieldset { margin-bottom: 8px; }
+
+/* Compact form (config.compact): one line per field, number fields without sliders */
+form.compact .field { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; align-items: center; margin: 4px 0; }
+form.compact .field .head { margin-bottom: 0; }
+form.compact .field .row { justify-content: flex-end; }
+form.compact .field input[type=number] { width: 80px; text-align: right; }
+form.compact .field select { width: auto; max-width: min(20rem, 62cqw); }
+form.compact .field input[type=color] { width: 80px; height: 28px; }
+form.compact .field .tip-text { right: auto; width: min(340px, 90cqw); }
+form.compact .field.template { display: block; }
+form.compact fieldset { padding: 4px 10px 6px; margin-bottom: 10px; }
+/* Wide panel: two fields per line */
+@container panel (min-width: 560px) {
+  form.compact fieldset { display: grid; grid-template-columns: 1fr 1fr; column-gap: 20px; }
+  form.compact fieldset > legend { grid-column: 1 / -1; }
+  form.compact .field:has(select), form.compact .field.template,
+  form.compact fieldset > .field:first-of-type:has(input[type=checkbox]) { grid-column: 1 / -1; }
+}

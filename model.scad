@@ -13,14 +13,28 @@
 size = 50; // [15:1:250]
 // Quiet zone (light border) around the code, in modules. The standard asks for 4; 2 is usually enough on a plate
 quiet_zone = 2; // [0:1:6]
-// Additional plate border outside the quiet zone, in mm
-margin = 0; // [0:0.5:50]
-// Corner radius of the plate in mm
-corner_radius = 2; // [0:0.5:25]
+
+/* [Plate] */
+// Base plate below the code (without a plate, the code is printed on its own; without a code, the plate is always made)
+plate = true;
 // Thickness of the base plate in mm (raised automatically for magnets)
 base_height = 2; // [0.6:0.2:10]
+// Corner radius of the plate in mm
+corner_radius = 2; // [0:0.5:25]
+// Additional plate margin above the code in mm
+margin_top = 0; // [0:0.5:200]
+// Additional plate margin below the code in mm
+margin_bottom = 0; // [0:0.5:200]
+// Additional plate margin left of the code in mm
+margin_left = 0; // [0:0.5:200]
+// Additional plate margin right of the code in mm
+margin_right = 0; // [0:0.5:200]
+// Round width and height of the plate up to even millimetres; the surplus goes to the extended side
+round_plate = true;
 
 /* [Surface] */
+// QR code object (without it, a flat or recessed surface leaves the code as an engraving in the plate)
+code = true;
 // Raised: code on top of the plate. Flat: code inlaid, flush with the plate. Recessed: inlay below the plate top
 surface = "raised"; // [raised:Raised, flat:Flat inlay, recessed:Recessed inlay]
 // Height of the raised code in mm
@@ -37,8 +51,10 @@ module_style = "squares"; // [squares:Squares, blocks:Blocks, dots:Dots, capsule
 module_size = 100; // [35:5:100]
 // Rounding in percent (squares, blocks, capsules)
 module_rounding = 0; // [0:10:100]
-// Shape of the three finder patterns in the corners
-finder_style = "square"; // [square:Square, rounded:Rounded, circle:Circle]
+// Rounding of the outer ring of the three finder patterns in percent (0 = square, 35 = light, 65 = medium, 100 = circle)
+finder_border = 0; // [0:5:100]
+// Rounding of the centre of the finder patterns in percent (0 = square, 35 = light, 65 = medium, 100 = circle)
+finder_centre = 0; // [0:5:100]
 // Diagonal bridges: connect modules that touch only at a corner (squares at 100 % and blocks)
 diagonal_bridges = false;
 // Width of the diagonal bridges in mm (at most a third of a module)
@@ -66,7 +82,7 @@ stand_angle = 69; // [45:1:90]
 // Height of the stand in mm
 stand_height = 6; // [2:0.5:30]
 // Additional slot width in mm (tolerance)
-stand_slot_clearance = 0.2; // [0:0.05:2]
+stand_slot_clearance = 0; // [0:0.05:2]
 // Material around the slot (sides and front lip) in mm
 stand_slot_border = 2; // [2:0.5:20]
 // Depth behind the slot in mm; below the minimum for stability the minimum is used (0 = minimum)
@@ -115,35 +131,53 @@ hs = size / 2;                                     // half side of the code area
 fill = (module_style == "dots" ? min(module_size, 90) : module_style == "blocks" ? 100 : module_size) / 100;
 round_frac = module_rounding / 100;
 
-// ---------- Plate thickness, inlay and magnets ----------
-raised = surface == "raised";
+// ---------- Parts, plate thickness, inlay and magnets ----------
+has_plate = plate || !code;                        // without a code the plate is always made
+has_code = code;
+raised = surface == "raised" || !has_plate;       // without a plate the code stands on its own
 inlay0 = raised ? 0 : inlay_depth;
 recess0 = surface == "recessed" ? recess_depth : 0;
 cut_depth = inlay0 + recess0;                      // depth of the cavity for flat / recessed
 mag_r = magnet_diameter / 2;
-base_h = max(base_height,
+base_h = !has_plate ? 0 : max(base_height,
   magnets == "open" ? magnet_height + min_floor + cut_depth :
   magnets == "embedded" ? 2 * magnet_cover + magnet_height + cut_depth : 0);
-inlay = min(inlay0, base_h - min_floor);
-recess = min(recess0, base_h - min_floor - inlay);
-top_h = raised ? code_height : 0;                  // height of code and frame above the plate
+inlay = max(0, min(inlay0, base_h - min_floor));
+recess = max(0, min(recess0, base_h - min_floor - inlay));
+top_h = raised && has_code ? code_height : 0;                 // height of code and frame above the plate
 
 // ---------- Plate extents ----------
 icon_mm = size * icon_size / 300;                  // larger side of the icon
 icon_strip = icon_mm * 2 + 2;                      // icon with half its size free on both sides, 2 mm to the edge
-function border(side) = max(margin, icon && icon_position == side ? icon_strip : 0);
-x0 = -hs - border("left");
-x1 = hs + border("right");
-y0c = -hs - border("bottom");                      // bottom edge of the visible plate (without stand tab)
+icon_any = icon && (has_code || !raised);          // icon object, or icon engraved in the plate
+user_margin = [["top", margin_top], ["bottom", margin_bottom], ["left", margin_left], ["right", margin_right]];
+function border(side) = max(user_margin[search([side], user_margin)[0]][1], icon_any && icon_position == side ? icon_strip : 0);
 hanger_r = hanger_diameter / 2;
 hanger_in = max(hanger_inset, hanger_r + wall_min);
-y1 = max(hs + border("top"), hanger_hole ? hs + (icon && icon_position == "top" ? icon_strip : 0) + 2 + hanger_r + hanger_in : -1e9);
-use_frame = frame && !stand;
+use_hanger = hanger_hole && has_plate;
+x0r = -hs - border("left");
+x1r = hs + border("right");
+y0r = -hs - border("bottom");
+y1r = max(hs + border("top"), use_hanger ? hs + (icon_any && icon_position == "top" ? icon_strip : 0) + 2 + hanger_r + hanger_in : -1e9);
+// Round up to even millimetres (as in the FreeCAD macro): the surplus goes to the side with a margin,
+// or half to each side if both or none have one
+function ceil_even(v) = ceil((v - 1e-6) / 2) * 2;
+function surplus(lo, hi, extra) = lo > 0 && hi <= 0 ? [extra, 0] : hi > 0 && lo <= 0 ? [0, extra] : [extra / 2, extra / 2];
+ex_w = round_plate ? ceil_even(x1r - x0r) - (x1r - x0r) : 0;
+ex_h = round_plate ? ceil_even(y1r - y0r) - (y1r - y0r) : 0;
+sx = surplus(border("left"), border("right"), ex_w);
+sy = surplus(border("bottom"), max(border("top"), use_hanger ? 1 : 0), ex_h);
+x0 = x0r - sx[0];
+x1 = x1r + sx[1];
+y0c = y0r - sy[0];                                 // bottom edge of the visible plate (without stand tab)
+y1 = y1r + sy[1];
+use_frame = frame && !stand && has_plate;
+use_stand = stand && has_plate;
 // Stand: angle, slot and the tab of the plate that goes into the slot
 sa = stand_angle;
 s_sin = sin(sa); s_cos = cos(sa); s_cot = s_cos / s_sin;
 s_floor = min(1, stand_height / 2);
-tab = stand ? (stand_height - s_floor) / s_sin : 0;
+tab = use_stand ? (stand_height - s_floor) / s_sin : 0;
 y0 = y0c - tab;
 r_plate = min(corner_radius, (x1 - x0) / 2 - eps, (y1 - y0c) / 2 - eps);
 
@@ -227,17 +261,16 @@ module bridges_2d() {
   }
 }
 
+// Finder pattern: square, rounded square (radius = rounding x half the side, as in the FreeCAD macro) or circle
+module finder_shape(w, f) {
+  if (f >= 0.999) circle(d = w, $fn = 96);
+  else rounded_square(w, w * min(0.49, f / 2));
+}
 module finder_2d(x, y) {
+  fb = finder_border / 100; fc = finder_centre / 100;
   translate(cell(x + 3, y + 3) + [pitch, pitch] / 2) {
-    if (finder_style == "circle") {
-      difference() { circle(d = 7 * pitch, $fn = 96); circle(d = 5 * pitch, $fn = 96); }
-      circle(d = 3 * pitch, $fn = 64);
-    } else {
-      r_out = finder_style == "rounded" ? 1.5 * pitch : 0;
-      r_in = finder_style == "rounded" ? 0.75 * pitch : 0;
-      difference() { rounded_square(7 * pitch, r_out); rounded_square(5 * pitch, r_in); }
-      rounded_square(3 * pitch, r_in);
-    }
+    difference() { finder_shape(7 * pitch, fb); finder_shape(5 * pitch, fb); }
+    finder_shape(3 * pitch, fc);
   }
 }
 
@@ -254,7 +287,7 @@ module code_2d() {
 icon_dims = [["link", 203.2], ["wifi", 203.16], ["vcard", 203.2], ["email", 180.62], ["phone", 180.58], ["sms", 180.64],
   ["whatsapp", 158.04], ["telegram", 174.98], ["signal", 180.66], ["threema", 180.52], ["text", 158.04], ["location", 181.68]];
 icon_idx = search([icon_type], icon_dims)[0];
-icon_on = icon && icon_idx != [];
+icon_on = icon_any && icon_idx != [];
 icon_raw = icon_on ? icon_dims[icon_idx][1] : 1;
 icon_off = hs + icon_strip / 2;                    // distance of the icon centre from the code centre
 icon_center = icon_position == "top" ? [0, icon_off] : icon_position == "left" ? [-icon_off, 0] :
@@ -267,29 +300,30 @@ module icon_2d() {
 // Plate outline; with a stand the bottom corners stay square (they go into the slot)
 module plate_2d() {
   translate([(x0 + x1) / 2, (y0 + y1) / 2]) rounded_rect(x1 - x0, y1 - y0, r_plate);
-  if (stand) translate([(x0 + x1) / 2, (y0 + y0c) / 2 + r_plate / 2]) square([x1 - x0, y0c - y0 + r_plate], center = true);
+  if (use_stand) translate([(x0 + x1) / 2, (y0 + y0c) / 2 + r_plate / 2]) square([x1 - x0, y0c - y0 + r_plate], center = true);
 }
 module frame_2d() { difference() { offset(r = frame_width) plate_2d(); plate_2d(); } }
 
 // Magnet positions: corners of the visible plate (and the centre)
 mag_w = x1 - x0; mag_h = y1 - y0c;
 mag_in = max(mag_r + wall_min, min(magnet_inset, min(mag_w, mag_h) / 2));
+use_magnets = has_plate ? magnets : "none";
 mag_pos = concat(
   [[x0 + mag_in, y0c + mag_in], [x1 - mag_in, y0c + mag_in], [x0 + mag_in, y1 - mag_in], [x1 - mag_in, y1 - mag_in]],
-  magnets == "embedded" && magnet_center ? [[(x0 + x1) / 2, (y0c + y1) / 2]] : []);
-mag_z0 = magnets == "embedded" ? magnet_cover : 0;            // bottom of the magnet chamber
+  use_magnets == "embedded" && magnet_center ? [[(x0 + x1) / 2, (y0c + y1) / 2]] : []);
+mag_z0 = use_magnets == "embedded" ? magnet_cover : 0;            // bottom of the magnet chamber
 mag_top = mag_z0 + magnet_height;                              // top of the magnet: pause height for embedded magnets
 hanger_y = y1 - hanger_in;
 
 module mounting_cuts() {
-  if (magnets == "open")
+  if (use_magnets == "open")
     for (p = mag_pos) translate(p) {
       translate([0, 0, -1]) cylinder(r = mag_r, h = magnet_height + 1);
       translate([0, 0, -eps]) cylinder(r1 = mag_r + 0.5, r2 = mag_r, h = 0.5 + eps);   // chamfer at the opening
     }
-  if (magnets == "embedded")
+  if (use_magnets == "embedded")
     for (p = mag_pos) translate([p[0], p[1], mag_z0]) cylinder(r = mag_r, h = magnet_height);
-  if (hanger_hole) translate([0, hanger_y]) {
+  if (use_hanger) translate([0, hanger_y]) {
     translate([0, 0, -1]) cylinder(r = hanger_r, h = base_h + top_h + 2);
     translate([0, 0, -eps]) cylinder(r1 = hanger_r + 0.5, r2 = hanger_r, h = 0.5 + eps);
     translate([0, 0, base_h - 0.5]) cylinder(r1 = hanger_r, r2 = hanger_r + 0.5, h = 0.5 + eps);
@@ -297,7 +331,7 @@ module mounting_cuts() {
 }
 
 module plate() {
-  difference() {
+  if (has_plate) difference() {
     union() {
       linear_extrude(base_h) plate_2d();
       if (use_frame && merge_frame) linear_extrude(base_h) frame_2d();
@@ -308,13 +342,15 @@ module plate() {
 }
 
 module code() {
-  if (raised) translate([0, 0, base_h]) linear_extrude(code_height) code_2d();
+  if (!has_code) { }
+  else if (raised) translate([0, 0, base_h]) linear_extrude(code_height) code_2d();
   else translate([0, 0, base_h - recess - inlay]) linear_extrude(inlay) code_2d();
   if (use_frame && merge_frame && raised) translate([0, 0, base_h]) linear_extrude(code_height) frame_2d();
 }
 
 module icon_part() {
-  if (raised) translate([0, 0, base_h]) linear_extrude(code_height) icon_2d();
+  if (!has_code) { }
+  else if (raised) translate([0, 0, base_h]) linear_extrude(code_height) icon_2d();
   else translate([0, 0, base_h - recess - inlay]) linear_extrude(inlay) icon_2d();
 }
 
@@ -361,15 +397,16 @@ module stand_part() {
 
 // ---------- Information for the generator page ----------
 echo(str("INFO={\"plate\":[", x1 - x0, ",", y1 - y0, "],\"base\":", base_h, ",\"top\":", base_h + top_h,
-  ",\"pitch\":", pitch, ",\"tab\":", tab, ",\"pause\":", magnets == "embedded" ? mag_top : -1,
-  ",\"stand\":", stand ? str("[", s_w, ",", s_depth, ",", stand_height, "]") : "null",
-  ",\"icon\":", icon_on ? "true" : "false", "}"));
+  ",\"pitch\":", pitch, ",\"tab\":", tab, ",\"pause\":", use_magnets == "embedded" ? mag_top : -1,
+  ",\"stand\":", use_stand ? str("[", s_w, ",", s_depth, ",", stand_height, "]") : "null",
+  ",\"icon\":", icon_on ? "true" : "false", ",\"has_plate\":", has_plate ? "true" : "false",
+  ",\"has_code\":", has_code ? "true" : "false", "}"));
 
 if (part == "plate") plate();
 else if (part == "code") code();
 else if (part == "icon") icon_part();
 else if (part == "frame") frame_part();
-else if (part == "stand") { if (stand) stand_part(); }
+else if (part == "stand") { if (use_stand) stand_part(); }
 else {
   color("#F2F2F2") plate();
   color("#1A1A1A") { code(); icon_part(); }
