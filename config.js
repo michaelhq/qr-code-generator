@@ -8,6 +8,14 @@ const COLORLESS = "#808080";
 const GROUP = "Colours and printing";
 
 // Parts that exist with the current settings (same rules as model.scad)
+// Pause (embedded magnets) or colour change (one extruder) in the 3MF
+const needsCodes = (v) => hasPlate(v) && (v.magnets === "embedded" || (v.print_mode === "single" && v.code !== false));
+// Top of the first layer above height z on the layer grid of the print profile (PrusaSlicer runs a code before that layer)
+function nextLayer(v, z) {
+  const h = +v.layer_height || 0.2, f = +v.first_layer || 0.2;
+  const n = z < f - 1e-6 ? 0 : Math.floor((z - f) / h + 1e-6) + 1;
+  return Math.round((f + n * h) * 1000) / 1000;
+}
 const hasPlate = (v) => v.plate !== false || v.code === false;   // without a code the plate is always made
 const active = {
   plate: hasPlate,
@@ -99,7 +107,8 @@ export default {
   parts: PARTS.map((p) => ({ ...p, when: active[p.id], colorOf: (v) => shownColor(p.id, v) })),
   maxExtruders: 8,
   // Values passed to model.scad in addition to the form: icon of the content type, frame split for one extruder
-  defines: (v, state) => ({ icon_type: state?.type ?? "link", merge_frame: v.print_mode === "single" }),
+  defines: (v, state) => ({ icon_type: state?.type ?? "link", merge_frame: v.print_mode === "single",
+    snap_heights: needsCodes(v), layer_height: +v.layer_height || 0.2, first_layer: +v.first_layer || 0.2 }),
   // Generator settings that are not OpenSCAD parameters (not passed to model.scad)
   internalParams: [
     { name: "print_mode", group: GROUP, type: "string", initial: "multi",
@@ -107,6 +116,11 @@ export default {
       caption: "Several extruders: each part gets its own extruder (tool). One extruder: the printer stops at the top of the plate for a filament change (raised code only); icon and frame take the colours of code and plate." },
     { name: "extruders", group: GROUP, type: "number", initial: 2, min: 1, max: 8, step: 1,
       caption: "Number of extruders or tools of your printer." },
+    { name: "layer_height", group: GROUP, type: "number", initial: 0.2,
+      options: [0.05, 0.07, 0.1, 0.15, 0.2, 0.25, 0.3].map((x) => ({ name: String(x), value: x })),
+      caption: "Layer height of your print profile. PrusaSlicer needs the pause and the colour change exactly on a layer; plate and magnet chamber heights are rounded up to whole layers." },
+    { name: "first_layer", group: GROUP, type: "number", initial: 0.2, min: 0.05, max: 0.4, step: 0.05,
+      caption: "First layer height of your print profile (Prusa profiles: 0.2 mm)." },
     ...PARTS.flatMap((p) => [
       { name: `color_${p.id}`, group: GROUP, type: "string", initial: p.initialColor, caption: `Colour of the ${p.label.toLowerCase()}.` },
       { name: `extruder_${p.id}`, group: GROUP, type: "number", initial: p.extruder, options: extruderOptions,
@@ -127,8 +141,55 @@ export default {
     magnets: "Magnets", magnet_diameter: "Magnet diameter (mm)", magnet_height: "Magnet height (mm)", magnet_inset: "Distance from corner (mm)",
     magnet_cover: "Cover (mm)", magnet_center: "Centre magnet", hanger_hole: "Hanging hole", hanger_diameter: "Hole diameter (mm)",
     hanger_inset: "Distance from top (mm)",
-    print_mode: "Printer", extruders: "Number of extruders",
+    print_mode: "Printer", extruders: "Number of extruders", layer_height: "Layer height (mm)", first_layer: "First layer (mm)",
     ...Object.fromEntries(PARTS.flatMap((p) => [[`color_${p.id}`, `${p.label} colour`], [`extruder_${p.id}`, `${p.label} extruder`]])),
+  },
+  // Several extruders: a part colour changed. Same colour as another part -> same extruder; a different colour on a
+  // shared extruder -> the next free extruder (the number of extruders grows up to 8). Other parts that share an
+  // extruder with a different colour are separated the same way. Returns the fields to change, or null.
+  autoAssign: (name, v) => {
+    const m = /^color_(\w+)$/.exec(name);
+    if (!m || !multi(v)) return null;
+    const parts = PARTS.filter((p) => active[p.id](v));
+    if (!parts.some((p) => p.id === m[1])) return null;
+    const col = (id) => String(v[`color_${id}`]).toLowerCase();
+    const ext = Object.fromEntries(parts.map((p) => [p.id, v[`extruder_${p.id}`] | 0]));
+    let n = v.extruders | 0;
+    const free = (except) => { for (let e = 1; e <= 8; e++) if (!parts.some((p) => p.id !== except && ext[p.id] === e)) return e; return 0; };
+    const place = (id) => {
+      const same = parts.find((p) => p.id !== id && col(p.id) === col(id));
+      if (same) { ext[id] = ext[same.id]; return; }
+      if (!parts.some((p) => p.id !== id && ext[p.id] === ext[id])) return;
+      const e = free(id);
+      if (e) { ext[id] = e; n = Math.max(n, e); }
+    };
+    place(m[1]);
+    // Remaining conflicts: a part whose extruder is used by an earlier part with another colour
+    parts.forEach((p, i) => {
+      if (parts.slice(0, i).some((q) => ext[q.id] === ext[p.id] && col(q.id) !== col(p.id))) place(p.id);
+    });
+    const out = {};
+    if (n !== (v.extruders | 0)) out.extruders = n;
+    for (const p of parts) if (ext[p.id] !== (v[`extruder_${p.id}`] | 0)) out[`extruder_${p.id}`] = ext[p.id];
+    return Object.keys(out).length ? out : null;
+  },
+  // Shown before Open in EasyPrint / PrusaSlicer; the user can still send the model
+  prusaWarning: (v, target, echo) => {
+    if (target !== "easyprint" || !hasPlate(v) || v.magnets !== "embedded") return null;
+    const z = echo?.pause > 0 ? ` (before the layer at ${fmt(nextLayer(v, echo.pause))} mm)` : "";
+    return `EasyPrint ignores pauses: the printer will not stop to insert the embedded magnets${z}; ` +
+      "the chambers would be closed without magnets. Use open pockets for EasyPrint, or Download 3MF / Open in PrusaSlicer.";
+  },
+  // Choosing a module shape sets matching rounding and finder patterns (all values can be changed afterwards)
+  presets: {
+    param: "module_style",
+    values: {
+      squares: { module_rounding: 0, finder_border: 0, finder_centre: 0 },
+      blocks: { module_rounding: 50, finder_border: 50, finder_centre: 50 },
+      dots: { finder_border: 100, finder_centre: 100 },
+      capsules_h: { module_rounding: 100, finder_border: 100, finder_centre: 100 },
+      capsules_v: { module_rounding: 100, finder_border: 100, finder_centre: 100 },
+    },
   },
   optionHelp: {
     surface: {
@@ -144,6 +205,8 @@ export default {
   dependencies: {
     // At least one of plate and code: switching one off keeps the other on
     plate: { value: (v) => (v.code ? undefined : true) },
+    layer_height: { enabled: needsCodes },
+    first_layer: { enabled: needsCodes },
     code: { value: (v) => (v.plate ? undefined : true) },
     ...Object.fromEntries(["base_height", "corner_radius", "margin_top", "margin_bottom", "margin_left", "margin_right", "round_plate"]
       .map((k) => [k, { enabled: (v) => v.plate }])),
@@ -194,8 +257,8 @@ export default {
     // PrusaSlicer runs a code before the first layer whose top is above print_z.
     const codes = [];
     if (target !== "easyprint") {
-      if (echo?.pause > 0) codes.push([echo.pause + 0.01, `type="1" extruder="1" color="" extra="Insert the magnets" gcode="M601"`]);
-      if (single && hasPlate(v) && v.code !== false) codes.push([(echo?.base ?? v.base_height) + 0.01, `type="0" extruder="1" color="${esc(v.color_code.toUpperCase())}" extra="" gcode="M600"`]);
+      if (echo?.pause > 0) codes.push([nextLayer(v, echo.pause), `type="1" extruder="1" color="" extra="Insert the magnets" gcode="M601"`]);
+      if (single && hasPlate(v) && v.code !== false) codes.push([nextLayer(v, echo?.base ?? v.base_height), `type="0" extruder="1" color="${esc(v.color_code.toUpperCase())}" extra="" gcode="M600"`]);
     }
     if (codes.length) {
       extra["Metadata/Prusa_Slicer_custom_gcode_per_print_z.xml"] = `<?xml version="1.0" encoding="utf-8"?>
@@ -226,11 +289,11 @@ ${codes.sort((a, b) => a[0] - b[0]).map(([z, a]) => ` <code print_z="${fmt(z)}" 
       rows.push(["Plate", `${fmt(echo.plate[0])} × ${fmt(echo.plate[1])} × ${fmt(echo.base)} mm` + (echo.base > v.base_height + 1e-6 ? " (thicker for the magnets)" : "")]);
       if (echo.tab > 0) rows.push(["Stand tab", `${fmt(echo.tab)} mm at the bottom of the plate (goes into the slot)`]);
       if (echo.stand) rows.push(["Stand", `${fmt(echo.stand[0])} × ${fmt(echo.stand[1])} × ${fmt(echo.stand[2])} mm`]);
-      if (echo.pause > 0) rows.push(["Magnet pause", `at ${fmt(echo.pause)} mm`]);
+      if (echo.pause > 0) rows.push(["Magnet pause", `before the layer at ${fmt(nextLayer(v, echo.pause))} mm`]);
     }
     const notes = [];
     if (v.print_mode === "single" && hasPlate(v) && v.code !== false) {
-      notes.push(`One extruder: PrusaSlicer changes the filament at ${fmt(echo?.base ?? v.base_height)} mm (colour change in the 3MF, open with <em>File → Open Project</em>). EasyPrint offers <em>Color change</em> itself.`);
+      notes.push(`One extruder: PrusaSlicer changes the filament before the layer at ${fmt(nextLayer(v, echo?.base ?? v.base_height))} mm (colour change in the 3MF, open with <em>File → Open Project</em>). EasyPrint offers <em>Color change</em> itself.`);
       if (v.stand) notes.push("The stand is not in the 3MF (the colour change would affect it too): use the stand STL from <em>Download STL</em>.");
     } else {
       notes.push("EasyPrint shows the colours chosen here; PrusaSlicer shows the colours of your loaded filaments, or the colours chosen here with a PrusaSlicer template.");

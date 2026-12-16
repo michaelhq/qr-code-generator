@@ -52,7 +52,8 @@ export function uploadToPrusa(file, { signal, onProgress = () => {}, sourceName,
 }
 
 // getFile: (target: "easyprint" | "prusaslicer") => File | null (the file to upload); setStatus(text, isError)
-export function setupPrusaButtons({ getFile, sourceName, setStatus }) {
+// getWarning (optional): (target) => text shown before the upload; the user sends anyway or cancels
+export function setupPrusaButtons({ getFile, getWarning, sourceName, setStatus }) {
   const $ = (id) => document.getElementById(id);
   const dialog = $("prusa-dialog"), progress = $("prusa-progress"), info = $("prusa-info"), link = $("prusa-continue"), close = $("prusa-close");
   let controller = null;
@@ -62,13 +63,29 @@ export function setupPrusaButtons({ getFile, sourceName, setStatus }) {
     for (const el of document.querySelectorAll(".prusa")) el.hidden = true;
   }
 
-  close.addEventListener("click", () => { if (controller) controller.abort(); else dialog.close(); });
-  dialog.addEventListener("cancel", (e) => { if (controller) { e.preventDefault(); controller.abort(); } });
+  const go = $("prusa-go");
+  let confirmGo = null;
+  close.addEventListener("click", () => { if (controller) controller.abort(); else { confirmGo?.(false); dialog.close(); } });
+  go?.addEventListener("click", () => confirmGo?.(true));
+  // Warning before the upload: resolves true (send) or false (cancelled)
+  const confirmWarning = (text) => new Promise((resolve) => {
+    confirmGo = (ok) => { confirmGo = null; go.hidden = true; resolve(ok); };
+    progress.hidden = true;
+    info.textContent = text;
+    link.hidden = true;
+    go.hidden = false;
+    close.textContent = "Cancel";
+    dialog.showModal();
+  });
+  dialog.addEventListener("cancel", (e) => { if (controller) { e.preventDefault(); controller.abort(); } else confirmGo?.(false); });
 
   for (const target of ["easyprint", "prusaslicer"].filter((t) => $(t))) {
     $(target).addEventListener("click", async () => {
       const file = getFile(target);
       if (!file || controller) return;
+      const warning = go && getWarning?.(target);
+      if (warning && !(await confirmWarning(warning))) { dialog.close(); setStatus("Not sent"); return; }
+      progress.hidden = false;
       controller = new AbortController();
       progress.value = 0;
       info.textContent = "Uploading to Prusa … 0 %";

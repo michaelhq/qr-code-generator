@@ -313,8 +313,9 @@ function setField(name, val) {
   if (range) range.value = val;
 }
 form.addEventListener("change", (e) => {
-  const pr = config.presets;
-  if (!pr || e.target.name !== pr.param) return;
+  // Presets: choosing a value of one field sets other fields (one preset definition or a list)
+  const pr = [].concat(config.presets || []).find((x) => x.param === e.target.name);
+  if (!pr) return;
   const set = pr.values[e.target.getValue()];
   if (!set) return;
   for (const [k, v] of Object.entries(set)) setField(k, v);
@@ -646,10 +647,20 @@ function saveHash() {
 }
 
 // Generator settings (no OpenSCAD parameter): re-render only if a dependency changed a model parameter
-function internalChanged() {
-  const before = JSON.stringify(values());
+function internalChanged(e) {
+  // Automatic changes after a user change (e.g. a new colour gets its own extruder)
+  const auto = e?.target?.name && config.autoAssign?.(e.target.name, { ...values(), ...values(true) });
+  if (auto) {
+    // Set counts first, so that the options of dependent fields exist
+    for (const [k, v] of Object.entries(auto)) if (!k.startsWith("extruder_")) setField(k, v);
+    updateDependencies();
+    for (const [k, v] of Object.entries(auto)) if (k.startsWith("extruder_")) setField(k, v);
+  }
+  // Re-render when a model value or a value passed to the model (config.defines) changed
+  const modelKey = () => JSON.stringify([values(), config.defines ? config.defines({ ...values(), ...values(true) }, contentState) : null]);
+  const before = modelKey();
   updateDependencies();
-  if (JSON.stringify(values()) !== before) { changed(); return; }
+  if (modelKey() !== before) { changed(); return; }
   saveHash();
   const all = { ...values(), ...values(true) };
   showInfo(all);
@@ -672,7 +683,7 @@ function updateTemplateInfo() {
   const p = box.querySelector("p");
   if (!t) {
     p.className = "hint small";
-    p.textContent = "None: PrusaSlicer shows the colours of your loaded filaments; your profiles stay unchanged. Optional: save an empty project in PrusaSlicer with your printer and filaments (File → Save Project As) and load it here; the 3MF then contains its settings with the tool colours chosen above.";
+    p.textContent = "None (optional).";
     return;
   }
   const d = tplInfo.describe(t.text);
@@ -682,13 +693,16 @@ function updateTemplateInfo() {
   p.className = tooFew ? "error small" : "hint small";
   p.textContent = `${t.name}: ${d.printer}, ${d.tools} tool${d.tools === 1 ? "" : "s"}` +
     (d.version ? `, saved with ${d.version}${d.date ? ` on ${d.date}` : ""}` : "") + ". " +
-    (tooFew ? `It has fewer tools than the ${need} extruders set above and is not used.` :
-      "Used for Download 3MF and Open in PrusaSlicer (not for EasyPrint). After a PrusaSlicer update, save and load it again.");
+    (tooFew ? `It has fewer tools than the ${need} extruders set above and is not used.` : "");
 }
 function templateBlock() {
   const wrap = document.createElement("div");
   wrap.className = "field template";
-  wrap.innerHTML = `<div class="head"><label>PrusaSlicer template</label></div>
+  wrap.innerHTML = `<div class="head"><label>PrusaSlicer template</label>
+<span class="tip" tabindex="0" role="button" aria-label="Help for PrusaSlicer template">?</span>
+<span class="tip-text" role="tooltip"><span>Without a template, PrusaSlicer shows the colours of your loaded filaments; your profiles stay unchanged.</span>
+<span>Optional: save an empty project in PrusaSlicer with your printer and filaments (File → Save Project As) and load it here. The 3MF then contains its settings with the tool colours chosen above.</span>
+<span>Used for Download 3MF and Open in PrusaSlicer (not for EasyPrint). After a PrusaSlicer update, save and load it again.</span></span></div>
 <p class="hint small"></p>
 <div class="actions"><button type="button" class="load" title="Load a PrusaSlicer project (.3mf) with your printer and filament settings.">Load template</button>
 <button type="button" class="remove" title="Remove the stored template.">Remove</button>
@@ -1029,6 +1043,7 @@ btn3mf.onclick = () => {
 };
 setupPrusaButtons({
   getFile: (target) => lastItems ? new File([current3mf(target)], baseName(lastItems) + ".3mf", { type: "model/3mf" }) : null,
+  getWarning: (target) => config.prusaWarning?.({ ...values(), ...values(true) }, target, lastEcho),
   sourceName: config.title,
   setStatus,
 });

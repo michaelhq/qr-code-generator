@@ -8,11 +8,45 @@
 // recessed = inlay below the plate top.
 // Coordinates: code centred at the origin, plate top at z = base_h; the stand is a separate object.
 
-/* [Size] */
+/* [Design] */
+// QR code object (without it, a flat or recessed surface leaves the code as an engraving in the plate)
+code = true;
+// Shape of the modules. Squares: single squares (touching at 100 %). Blocks: connected areas with rounded inner and outer corners. Capsules: runs of modules as bars
+module_style = "squares"; // [squares:Squares, blocks:Blocks, dots:Dots, capsules_h:Capsules horizontal, capsules_v:Capsules vertical]
+// Module size in percent of the grid (squares, dots, capsules: width of the bars)
+module_size = 100; // [35:5:100]
+// Rounding in percent (squares, blocks, capsules)
+module_rounding = 0; // [0:10:100]
+// Diagonal bridges: connect modules that touch only at a corner (squares at 100 % and blocks)
+diagonal_bridges = false;
+// Width of the diagonal bridges in mm (at most a third of a module)
+bridge_width = 0.6; // [0.2:0.1:3]
+// Rounding of the outer ring of the three finder patterns in percent (0 = square, 35 = light, 65 = medium, 100 = circle)
+finder_border = 0; // [0:5:100]
+// Rounding of the centre of the finder patterns in percent (0 = square, 35 = light, 65 = medium, 100 = circle)
+finder_centre = 0; // [0:5:100]
+
+/* [Icon] */
+// Icon of the content type next to the code (on the plate)
+icon = false;
+// Side of the code where the icon is placed; the plate is extended on this side
+icon_position = "bottom"; // [bottom:Bottom, top:Top, left:Left, right:Right]
+// Icon size: 100 % = a third of the code size
+icon_size = 66; // [33:1:100]
+
+/* [Geometry] */
 // Side length of the QR code including the quiet zone, in mm
 size = 50; // [15:1:250]
 // Quiet zone (light border) around the code, in modules. The standard asks for 4; 2 is usually enough on a plate
 quiet_zone = 2; // [0:1:6]
+// Raised: code on top of the plate. Flat: code inlaid, flush with the plate. Recessed: inlay below the plate top
+surface = "raised"; // [raised:Raised, flat:Flat inlay, recessed:Recessed inlay]
+// Height of the raised code in mm
+code_height = 1; // [0.2:0.2:5]
+// Thickness of the inlay (flat and recessed) in mm
+inlay_depth = 0.6; // [0.2:0.2:5]
+// Depth of the recess above the inlay in mm (recessed only)
+recess_depth = 0.4; // [0.2:0.2:5]
 
 /* [Plate] */
 // Base plate below the code (without a plate, the code is printed on its own; without a code, the plate is always made)
@@ -32,42 +66,6 @@ margin_right = 0; // [0:0.5:200]
 // Round width and height of the plate up to even millimetres; the surplus goes to the extended side
 round_plate = true;
 
-/* [Surface] */
-// QR code object (without it, a flat or recessed surface leaves the code as an engraving in the plate)
-code = true;
-// Raised: code on top of the plate. Flat: code inlaid, flush with the plate. Recessed: inlay below the plate top
-surface = "raised"; // [raised:Raised, flat:Flat inlay, recessed:Recessed inlay]
-// Height of the raised code in mm
-code_height = 1; // [0.2:0.2:5]
-// Thickness of the inlay (flat and recessed) in mm
-inlay_depth = 0.6; // [0.2:0.2:5]
-// Depth of the recess above the inlay in mm (recessed only)
-recess_depth = 0.4; // [0.2:0.2:5]
-
-/* [Design] */
-// Shape of the modules. Squares: single squares (touching at 100 %). Blocks: connected areas with rounded inner and outer corners. Capsules: runs of modules as bars
-module_style = "squares"; // [squares:Squares, blocks:Blocks, dots:Dots, capsules_h:Capsules horizontal, capsules_v:Capsules vertical]
-// Module size in percent of the grid (squares, dots, capsules: width of the bars)
-module_size = 100; // [35:5:100]
-// Rounding in percent (squares, blocks, capsules)
-module_rounding = 0; // [0:10:100]
-// Rounding of the outer ring of the three finder patterns in percent (0 = square, 35 = light, 65 = medium, 100 = circle)
-finder_border = 0; // [0:5:100]
-// Rounding of the centre of the finder patterns in percent (0 = square, 35 = light, 65 = medium, 100 = circle)
-finder_centre = 0; // [0:5:100]
-// Diagonal bridges: connect modules that touch only at a corner (squares at 100 % and blocks)
-diagonal_bridges = false;
-// Width of the diagonal bridges in mm (at most a third of a module)
-bridge_width = 0.6; // [0.2:0.1:3]
-
-/* [Icon] */
-// Icon of the content type next to the code (on the plate)
-icon = false;
-// Side of the code where the icon is placed; the plate is extended on this side
-icon_position = "bottom"; // [bottom:Bottom, top:Top, left:Left, right:Right]
-// Icon size: 100 % = a third of the code size
-icon_size = 66; // [33:1:100]
-
 /* [Frame] */
 // Frame around the plate, as high as the raised code (not with a stand)
 frame = false;
@@ -79,16 +77,16 @@ frame_width = 3; // [1:0.5:20]
 stand = false;
 // Angle of the plate in the stand (90 = upright)
 stand_angle = 69; // [45:1:90]
+// Depth behind the slot in mm; below the minimum for stability the minimum is used (0 = minimum)
+stand_depth = 0; // [0:1:300]
+// Extension in front of the slot in mm (at 86 to 90 degrees at least 10 % of the rear depth)
+stand_front = 0; // [0:1:100]
 // Height of the stand in mm
 stand_height = 6; // [2:0.5:30]
 // Additional slot width in mm (tolerance)
 stand_slot_clearance = 0; // [0:0.05:2]
 // Material around the slot (sides and front lip) in mm
 stand_slot_border = 2; // [2:0.5:20]
-// Depth behind the slot in mm; below the minimum for stability the minimum is used (0 = minimum)
-stand_depth = 0; // [0:1:300]
-// Extension in front of the slot in mm (at 86 to 90 degrees at least 10 % of the rear depth)
-stand_front = 0; // [0:1:100]
 
 /* [Mounting] */
 // Magnets: open pockets in the bottom (glue in after printing) or embedded (the printer pauses to insert them)
@@ -99,10 +97,10 @@ magnet_diameter = 6.3; // [2:0.1:30]
 magnet_height = 3.3; // [0.5:0.1:30]
 // Distance of the magnet centres from the plate corners in mm
 magnet_inset = 6; // [1:0.5:100]
-// Material below and above embedded magnets in mm
-magnet_cover = 0.8; // [0.2:0.2:5]
 // Embedded magnets: one more magnet in the middle of the plate
 magnet_center = false;
+// Material below and above embedded magnets in mm
+magnet_cover = 0.8; // [0.2:0.2:5]
 // Hole for hanging, at the top in the middle
 hanger_hole = false;
 // Diameter of the hanging hole in mm
@@ -112,6 +110,10 @@ hanger_inset = 6; // [2:0.5:100]
 
 /* [Hidden] */
 part = "all";
+// Layer grid of the print profile (set by the generator for a pause or colour change)
+snap_heights = false;
+layer_height = 0.2;
+first_layer = 0.2;
 // Placeholder: QR code of the project URL (version 4, 33 x 33); the generator passes the real code
 qr = "111111101110110101110111001111111100000100011100100101101101000001101110101110001011000001001011101101110101000001000100011001011101101110100010011100000001101011101100000101101000101011000101000001111111101010101010101010101111111000000001000011011101111100000000010101111100010100000111011101101011010011010001101001100111100011010110100000001101110110111110101100011011100111000010110010011001000111111111100000110101101101011111000000100010111011010101010111011101100111111110101101111111110000100011011101011110101101100010110011101010101001011110101010010101001010111011101100101110101010110101110011010001100000110000111100001000010001000011101110100010101001101001100100010101110100000001111000111010000101100111001111110111111000100010111100001110101011010000101001000101111100011010101111100001101010101101111111010000000001100111001110010100011001111111101111111110001100101011110100000101000000010011100100010010101110100100010010000110111111010101110101100000110000001001010010101110100010001001000100000011101100000101001011010001101100001000111111100011000000000100111011010";
 // Content type for the icon (link, wifi, vcard, email, phone, sms, whatsapp, telegram, signal, threema, text, location)
@@ -139,9 +141,13 @@ inlay0 = raised ? 0 : inlay_depth;
 recess0 = surface == "recessed" ? recess_depth : 0;
 cut_depth = inlay0 + recess0;                      // depth of the cavity for flat / recessed
 mag_r = magnet_diameter / 2;
-base_h = !has_plate ? 0 : max(base_height,
+// Layer grid of the print profile: with a pause or colour change, these heights are rounded up to whole layers,
+// so that PrusaSlicer can place the codes exactly on a layer
+function snap_up(z) = !snap_heights ? z : z <= first_layer + 1e-6 ? first_layer :
+  first_layer + ceil((z - first_layer) / layer_height - 1e-6) * layer_height;
+base_h = !has_plate ? 0 : snap_up(max(base_height,
   magnets == "open" ? magnet_height + min_floor + cut_depth :
-  magnets == "embedded" ? 2 * magnet_cover + magnet_height + cut_depth : 0);
+  magnets == "embedded" ? snap_up(magnet_cover + magnet_height) + magnet_cover + cut_depth : 0));
 inlay = max(0, min(inlay0, base_h - min_floor));
 recess = max(0, min(recess0, base_h - min_floor - inlay));
 top_h = raised && has_code ? code_height : 0;                 // height of code and frame above the plate
@@ -312,7 +318,7 @@ mag_pos = concat(
   [[x0 + mag_in, y0c + mag_in], [x1 - mag_in, y0c + mag_in], [x0 + mag_in, y1 - mag_in], [x1 - mag_in, y1 - mag_in]],
   use_magnets == "embedded" && magnet_center ? [[(x0 + x1) / 2, (y0c + y1) / 2]] : []);
 mag_z0 = use_magnets == "embedded" ? magnet_cover : 0;            // bottom of the magnet chamber
-mag_top = mag_z0 + magnet_height;                              // top of the magnet: pause height for embedded magnets
+mag_top = snap_up(mag_z0 + magnet_height);                     // top of the magnet chamber (whole layers): pause height
 hanger_y = y1 - hanger_in;
 
 module mounting_cuts() {
@@ -322,7 +328,7 @@ module mounting_cuts() {
       translate([0, 0, -eps]) cylinder(r1 = mag_r + 0.5, r2 = mag_r, h = 0.5 + eps);   // chamfer at the opening
     }
   if (use_magnets == "embedded")
-    for (p = mag_pos) translate([p[0], p[1], mag_z0]) cylinder(r = mag_r, h = magnet_height);
+    for (p = mag_pos) translate([p[0], p[1], mag_z0]) cylinder(r = mag_r, h = mag_top - mag_z0);
   if (use_hanger) translate([0, hanger_y]) {
     translate([0, 0, -1]) cylinder(r = hanger_r, h = base_h + top_h + 2);
     translate([0, 0, -eps]) cylinder(r1 = hanger_r + 0.5, r2 = hanger_r, h = 0.5 + eps);

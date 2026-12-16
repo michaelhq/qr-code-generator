@@ -44,6 +44,8 @@ Based on the FreeCAD macro *QR-Code Generator* V1.03 (payload formats and design
 - The stand is a separate object. With one extruder it is not in the 3MF (the colour change would change it too);
   *Download STL* then contains the plate and the stand as separate files.
 - Embedded magnets: the pause (`M601`) is in the 3MF for PrusaSlicer. EasyPrint ignores pauses; use open pockets there.
+- Pause and colour change sit exactly on a layer (PrusaSlicer needs this): set the layer height and first layer of your
+  print profile under *Colours and printing*; plate and magnet chamber heights are rounded up to whole layers.
 
 Open the 3MF in PrusaSlicer with *File → Open Project* (or *Open as project* when dropping it).
 
